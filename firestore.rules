@@ -1,0 +1,776 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified()
+        && request.auth.token.email in ['library.epv@gmail.com', 'rmk.charuka@gmail.com'];
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isVerifiedOwner(ownerId) {
+      return isVerified() && request.auth.uid == ownerId;
+    }
+
+    function parentLibraryExists(ownerId) {
+      return exists(/databases/$(database)/documents/libraries/$(ownerId));
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidPunchDesign(d) {
+      return d is map
+        && d.keys().hasOnly([
+          'themeId', 'headerStyle',
+          'schoolMotto', 'libraryTitleSi', 'emblemStyle', 'customLogoDataUrl', 'logoPlacement',
+          'monogramText', 'accentColor', 'punchPosition', 'punchHoleDiameterMm', 'borderStyle',
+          'loanDays', 'maxBooksPerReader', 'accPrefix', 'readerPrefix',
+          'customCardRuleSi', 'cardFooterNoteSi', 'showPhotoBox', 'cardLanguage'
+        ])
+        && (!('themeId' in d) || d.themeId in ['classic-emerald', 'royal-blue', 'heritage-maroon', 'modern-teal', 'warm-amber', 'ink-saver-minimal'])
+        && (!('headerStyle' in d) || d.headerStyle in ['tinted-band', 'solid-banner', 'framed-classic', 'minimal-line'])
+        && (!('schoolMotto' in d) || isValidString(d.schoolMotto, 120))
+        && (!('libraryTitleSi' in d) || isValidString(d.libraryTitleSi, 100))
+        && (!('emblemStyle' in d) || d.emblemStyle in ['none', 'crest', 'book', 'lamp', 'lotus', 'monogram', 'custom'])
+        && (!('customLogoDataUrl' in d) || (
+          d.customLogoDataUrl is string
+          && d.customLogoDataUrl.size() <= 180000
+          && (
+            d.customLogoDataUrl == ''
+            || (
+              d.customLogoDataUrl.size() >= 24
+              && (
+                d.customLogoDataUrl[0:22] == 'data:image/png;base64,'
+                || d.customLogoDataUrl[0:23] == 'data:image/jpeg;base64,'
+                || d.customLogoDataUrl[0:23] == 'data:image/webp;base64,'
+              )
+            )
+          )
+        ))
+        && (!('logoPlacement' in d) || d.logoPlacement in ['all', 'pocket-and-cards', 'pocket-only'])
+        && (!('monogramText' in d) || isValidString(d.monogramText, 8))
+        && (!('accentColor' in d) || d.accentColor in ['#0F5132', '#1E3A8A', '#7F1D1D', '#111827', '#115E59', '#78350F'])
+        && (!('punchPosition' in d) || d.punchPosition in ['bottom-center', 'top-left', 'top-center', 'side-edge', 'none'])
+        && (!('punchHoleDiameterMm' in d) || isValidNumber(d.punchHoleDiameterMm, 3, 10))
+        && (!('borderStyle' in d) || d.borderStyle in ['solid', 'double', 'rounded'])
+        && (!('loanDays' in d) || isValidNumber(d.loanDays, 1, 60))
+        && (!('maxBooksPerReader' in d) || isValidNumber(d.maxBooksPerReader, 1, 10))
+        && (!('accPrefix' in d) || isValidString(d.accPrefix, 20))
+        && (!('readerPrefix' in d) || isValidString(d.readerPrefix, 20))
+        && (!('customCardRuleSi' in d) || isValidString(d.customCardRuleSi, 220))
+        && (!('cardFooterNoteSi' in d) || isValidString(d.cardFooterNoteSi, 160))
+        && (!('showPhotoBox' in d) || d.showPhotoBox is bool)
+        && (!('cardLanguage' in d) || d.cardLanguage in ['si-en', 'si-only']);
+    }
+
+    function isValidPunchDesignDoc(data, ownerId) {
+      return data.keys().hasAll([
+        'ownerId', 'themeId', 'headerStyle',
+        'schoolMotto', 'libraryTitleSi', 'emblemStyle', 'customLogoDataUrl', 'logoPlacement',
+        'monogramText', 'accentColor', 'punchPosition', 'punchHoleDiameterMm', 'borderStyle',
+        'loanDays', 'maxBooksPerReader', 'accPrefix', 'readerPrefix',
+        'customCardRuleSi', 'cardFooterNoteSi', 'showPhotoBox', 'cardLanguage',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'themeId', 'headerStyle',
+        'schoolMotto', 'libraryTitleSi', 'emblemStyle', 'customLogoDataUrl', 'logoPlacement',
+        'monogramText', 'accentColor', 'punchPosition', 'punchHoleDiameterMm', 'borderStyle',
+        'loanDays', 'maxBooksPerReader', 'accPrefix', 'readerPrefix',
+        'customCardRuleSi', 'cardFooterNoteSi', 'showPhotoBox', 'cardLanguage',
+        'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.themeId in ['classic-emerald', 'royal-blue', 'heritage-maroon', 'modern-teal', 'warm-amber', 'ink-saver-minimal']
+      && data.headerStyle in ['tinted-band', 'solid-banner', 'framed-classic', 'minimal-line']
+      && isValidString(data.schoolMotto, 120)
+      && isValidString(data.libraryTitleSi, 100)
+      && data.emblemStyle in ['none', 'crest', 'book', 'lamp', 'lotus', 'monogram', 'custom']
+      && data.customLogoDataUrl is string
+      && data.customLogoDataUrl.size() <= 180000
+      && (
+        data.customLogoDataUrl == ''
+        || (
+          data.customLogoDataUrl.size() >= 24
+          && (
+            data.customLogoDataUrl[0:22] == 'data:image/png;base64,'
+            || data.customLogoDataUrl[0:23] == 'data:image/jpeg;base64,'
+            || data.customLogoDataUrl[0:23] == 'data:image/webp;base64,'
+          )
+        )
+      )
+      && data.logoPlacement in ['all', 'pocket-and-cards', 'pocket-only']
+      && isValidString(data.monogramText, 8)
+      && data.accentColor in ['#0F5132', '#1E3A8A', '#7F1D1D', '#111827', '#115E59', '#78350F']
+      && data.punchPosition in ['bottom-center', 'top-left', 'top-center', 'side-edge', 'none']
+      && isValidNumber(data.punchHoleDiameterMm, 3, 10)
+      && data.borderStyle in ['solid', 'double', 'rounded']
+      && isValidNumber(data.loanDays, 1, 60)
+      && isValidNumber(data.maxBooksPerReader, 1, 10)
+      && isValidString(data.accPrefix, 20)
+      && isValidString(data.readerPrefix, 20)
+      && isValidString(data.customCardRuleSi, 220)
+      && isValidString(data.cardFooterNoteSi, 160)
+      && data.showPhotoBox is bool
+      && data.cardLanguage in ['si-en', 'si-only']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolProfile(data, ownerId) {
+      return data.keys().hasAll([
+        'ownerId', 'schoolName', 'schoolNameEn', 'schoolAddress', 'schoolPhone',
+        'schoolEmail', 'librarianName', 'totalBooks', 'accessionedBooks', 'newBooks',
+        'classifiedBooks', 'totalStudents', 'totalTeachers', 'otherReaders',
+        'gradeCount', 'classCount', 'shelfCount', 'bufferPercent', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'schoolName', 'schoolNameEn', 'schoolCode', 'district', 'accountStatus',
+        'schoolAddress', 'schoolPhone', 'schoolEmail', 'librarianName', 'totalBooks',
+        'accessionedBooks', 'newBooks', 'classifiedBooks', 'totalStudents', 'totalTeachers',
+        'otherReaders', 'gradeCount', 'classCount', 'shelfCount', 'bufferPercent',
+        'punchDesign', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && isValidString(data.schoolName, 160)
+      && isValidString(data.schoolNameEn, 160)
+      && (!('schoolCode' in data) || isValidString(data.schoolCode, 40))
+      && (!('district' in data) || isValidString(data.district, 80))
+      && (!('accountStatus' in data) || data.accountStatus in ['active', 'maintenance_hold'])
+      && isValidString(data.schoolAddress, 300)
+      && isValidString(data.schoolPhone, 40)
+      && isValidString(data.schoolEmail, 120)
+      && isValidString(data.librarianName, 120)
+      && isValidNumber(data.totalBooks, 0, 1000000)
+      && isValidNumber(data.accessionedBooks, 0, 1000000)
+      && isValidNumber(data.newBooks, 0, 1000000)
+      && isValidNumber(data.classifiedBooks, 0, 1000000)
+      && isValidNumber(data.totalStudents, 0, 100000)
+      && isValidNumber(data.totalTeachers, 0, 10000)
+      && isValidNumber(data.otherReaders, 0, 10000)
+      && isValidNumber(data.gradeCount, 1, 20)
+      && isValidNumber(data.classCount, 1, 200)
+      && isValidNumber(data.shelfCount, 0, 5000)
+      && isValidNumber(data.bufferPercent, 0, 100)
+      && (!('punchDesign' in data) || isValidPunchDesign(data.punchDesign))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingProgress(data, ownerId, lessonId) {
+      return data.keys().hasAll([
+        'ownerId', 'lessonId', 'completed', 'quizScore', 'quizTotal',
+        'practicalDone', 'notes', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'lessonId', 'completed', 'quizScore', 'quizTotal',
+        'practicalDone', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.lessonId == lessonId
+      && isValidId(data.lessonId) && data.lessonId.size() <= 32
+      && data.completed is bool
+      && isValidNumber(data.quizScore, 0, 100)
+      && isValidNumber(data.quizTotal, 0, 100)
+      && data.practicalDone is bool
+      && isValidString(data.notes, 1000)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChecklistState(data, ownerId, itemId) {
+      return data.keys().hasAll([
+        'ownerId', 'itemId', 'phaseId', 'checked', 'note', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'itemId', 'phaseId', 'checked', 'note', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.itemId == itemId
+      && isValidId(data.itemId) && data.itemId.size() <= 64
+      && isValidId(data.phaseId) && data.phaseId.size() <= 32
+      && data.checked is bool
+      && isValidString(data.note, 400)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidResourceInventoryItem(data, ownerId, resourceId) {
+      return data.keys().hasAll([
+        'ownerId', 'resourceId', 'nameSi', 'nameEn', 'category', 'unit',
+        'requiredQty', 'availableQty', 'purchasedQty', 'usedQty', 'printedQty',
+        'unitPrice', 'purchaseDate', 'supplier', 'notes', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'resourceId', 'nameSi', 'nameEn', 'category', 'unit',
+        'requiredQty', 'availableQty', 'purchasedQty', 'usedQty', 'printedQty',
+        'unitPrice', 'purchaseDate', 'supplier', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.resourceId == resourceId
+      && isValidId(data.resourceId) && data.resourceId.size() <= 64
+      && isValidString(data.nameSi, 120)
+      && isValidString(data.nameEn, 120)
+      && data.category in ['printed', 'stationery', 'storage']
+      && isValidString(data.unit, 40)
+      && isValidNumber(data.requiredQty, 0, 1000000)
+      && isValidNumber(data.availableQty, 0, 1000000)
+      && isValidNumber(data.purchasedQty, 0, 1000000)
+      && isValidNumber(data.usedQty, 0, 1000000)
+      && isValidNumber(data.printedQty, 0, 1000000)
+      && isValidNumber(data.unitPrice, 0, 10000000)
+      && isValidString(data.purchaseDate, 30)
+      && isValidString(data.supplier, 160)
+      && isValidString(data.notes, 500)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWizardStepState(data, ownerId, stepId) {
+      return data.keys().hasAll([
+        'ownerId', 'stepId', 'status', 'summaryNote', 'targetDate', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'stepId', 'status', 'summaryNote', 'targetDate', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.stepId == stepId
+      && isValidId(data.stepId) && data.stepId.size() <= 32
+      && data.status in ['not_started', 'in_progress', 'completed']
+      && isValidString(data.summaryNote, 2000)
+      && isValidString(data.targetDate, 30)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPrintOrder(data, ownerId, orderId) {
+      return data.keys().hasAll([
+        'ownerId', 'orderId', 'templateId', 'templateName', 'quantity',
+        'sheetsNeeded', 'paperType', 'gsm', 'colorMode', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'orderId', 'templateId', 'templateName', 'quantity',
+        'sheetsNeeded', 'paperType', 'gsm', 'colorMode', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && data.orderId == orderId
+      && isValidId(data.orderId) && data.orderId.size() <= 64
+      && isValidId(data.templateId) && data.templateId.size() <= 64
+      && isValidString(data.templateName, 120)
+      && isValidNumber(data.quantity, 1, 500000)
+      && isValidNumber(data.sheetsNeeded, 1, 100000)
+      && isValidString(data.paperType, 80)
+      && isValidNumber(data.gsm, 50, 500)
+      && data.colorMode in ['bw', 'color']
+      && data.status in ['planned', 'printed', 'cut_ready']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCostEstimateConfig(data, ownerId) {
+      return data.keys().hasAll([
+        'ownerId', 'a4SheetPrice', 'cardboardPrice', 'printingPrice', 'laminationPrice',
+        'cuttingPrice', 'gluePrice', 'otherCosts', 'currency', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'a4SheetPrice', 'cardboardPrice', 'printingPrice', 'laminationPrice',
+        'cuttingPrice', 'gluePrice', 'otherCosts', 'currency', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && isValidNumber(data.a4SheetPrice, 0, 10000)
+      && isValidNumber(data.cardboardPrice, 0, 10000)
+      && isValidNumber(data.printingPrice, 0, 10000)
+      && isValidNumber(data.laminationPrice, 0, 10000)
+      && isValidNumber(data.cuttingPrice, 0, 100000)
+      && isValidNumber(data.gluePrice, 0, 100000)
+      && isValidNumber(data.otherCosts, 0, 10000000)
+      && isValidString(data.currency, 10)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryBook(data, ownerId) {
+      return data.keys().hasAll([
+        'ownerId', 'accessionNo', 'classificationNo', 'title', 'author',
+        'category', 'shelfNo', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'accessionNo', 'classificationNo', 'title', 'author',
+        'category', 'shelfNo', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && isValidString(data.accessionNo, 40)
+      && isValidString(data.classificationNo, 40)
+      && isValidString(data.title, 200)
+      && isValidString(data.author, 140)
+      && isValidString(data.category, 80)
+      && isValidString(data.shelfNo, 40)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryReader(data, ownerId) {
+      return data.keys().hasAll([
+        'ownerId', 'readerIdCode', 'fullName', 'roleType', 'grade',
+        'className', 'validUntil', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'readerIdCode', 'fullName', 'roleType', 'grade',
+        'className', 'validUntil', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == ownerId
+      && isValidId(data.ownerId)
+      && isValidString(data.readerIdCode, 40)
+      && isValidString(data.fullName, 160)
+      && data.roleType in ['student', 'teacher', 'other']
+      && isValidString(data.grade, 30)
+      && isValidString(data.className, 30)
+      && isValidString(data.validUntil, 30)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAccount(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'addedBy', 'createdAt'])
+        && data.uid == adminUid
+        && isValidId(data.uid)
+        && isValidString(data.email, 120)
+        && isValidString(data.displayName, 120)
+        && data.role in ['super_admin', 'admin']
+        && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll([
+        'maintenanceMode', 'announcementSi', 'announcementEn',
+        'supportEmail', 'supportPhone', 'updatedBy', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'maintenanceMode', 'announcementSi', 'announcementEn',
+        'supportEmail', 'supportPhone', 'updatedBy', 'updatedAt'
+      ])
+      && data.maintenanceMode is bool
+      && isValidString(data.announcementSi, 500)
+      && isValidString(data.announcementEn, 500)
+      && isValidString(data.supportEmail, 120)
+      && isValidString(data.supportPhone, 40)
+      && isValidString(data.updatedBy, 120)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+        'ticketId', 'ownerId', 'schoolName', 'contactEmail', 'category',
+        'subject', 'message', 'status', 'adminNote', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ticketId', 'ownerId', 'schoolName', 'contactEmail', 'category',
+        'subject', 'message', 'status', 'adminNote', 'createdAt', 'updatedAt'
+      ])
+      && data.ticketId == ticketId
+      && isValidId(data.ticketId) && data.ticketId.size() <= 64
+      && isValidId(data.ownerId)
+      && isValidString(data.schoolName, 160)
+      && isValidString(data.contactEmail, 120)
+      && data.category in ['password_reset', 'technical', 'training', 'maintenance']
+      && isValidString(data.subject, 160)
+      && isValidString(data.message, 1500)
+      && data.status in ['open', 'in_progress', 'resolved']
+      && isValidString(data.adminNote, 800)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data, logId) {
+      return data.keys().hasAll([
+        'logId', 'action', 'targetEmail', 'targetSchoolName', 'details',
+        'performedByUid', 'performedByEmail', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'logId', 'action', 'targetEmail', 'targetSchoolName', 'details',
+        'performedByUid', 'performedByEmail', 'createdAt'
+      ])
+      && data.logId == logId
+      && isValidId(data.logId) && data.logId.size() <= 64
+      && data.action in [
+        'password_reset_sent', 'maintenance_updated', 'school_status_changed',
+        'ticket_resolved', 'admin_added', 'admin_removed'
+      ]
+      && isValidString(data.targetEmail, 120)
+      && isValidString(data.targetSchoolName, 160)
+      && isValidString(data.details, 600)
+      && isValidId(data.performedByUid)
+      && data.performedByUid == request.auth.uid
+      && isValidString(data.performedByEmail, 120)
+      && data.createdAt is timestamp;
+    }
+
+    // --- System Admin RBAC Collection ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && ((isSignedIn() && request.auth.uid == adminUid) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminAccount(incoming(), adminUid)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // --- Global System Maintenance Settings ---
+    match /systemSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(settingId) && settingId == 'global'
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(settingId) && settingId == 'global'
+        && isValidSystemSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'maintenanceMode', 'announcementSi', 'announcementEn',
+          'supportEmail', 'supportPhone', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // --- Support & Password Reset Assistance Tickets ---
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().ticketId == existing().ticketId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'resolved' || isAdmin())
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
+          (isVerifiedOwner(existing().ownerId) && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // --- Immutable Admin Audit Logs ---
+    match /adminLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isBootstrapAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming(), logId)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- Root School Library Workspace ---
+    match /libraries/{ownerId} {
+      allow get: if isValidId(ownerId) && (isOwner(ownerId) || isAdmin());
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedOwner(ownerId)
+        && isValidId(ownerId)
+        && isValidSchoolProfile(incoming(), ownerId)
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(ownerId)
+        && isValidSchoolProfile(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isVerifiedOwner(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName', 'schoolNameEn', 'schoolCode', 'district', 'schoolAddress',
+            'schoolPhone', 'schoolEmail', 'librarianName', 'totalBooks', 'accessionedBooks',
+            'newBooks', 'classifiedBooks', 'totalStudents', 'totalTeachers', 'otherReaders',
+            'gradeCount', 'classCount', 'shelfCount', 'bufferPercent', 'punchDesign', 'updatedAt'
+          ])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName', 'schoolNameEn', 'schoolCode', 'district', 'accountStatus',
+            'schoolAddress', 'schoolPhone', 'schoolEmail', 'librarianName', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+
+      // --- Training Progress Subcollection ---
+      match /training/{lessonId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(lessonId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(lessonId)
+          && isValidTrainingProgress(incoming(), ownerId, lessonId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(lessonId)
+          && isValidTrainingProgress(incoming(), ownerId, lessonId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().lessonId == existing().lessonId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completed', 'quizScore', 'quizTotal', 'practicalDone', 'notes', 'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(lessonId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Checklist Subcollection ---
+      match /checklist/{itemId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(itemId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(itemId)
+          && isValidChecklistState(incoming(), ownerId, itemId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(itemId)
+          && isValidChecklistState(incoming(), ownerId, itemId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().itemId == existing().itemId
+          && incoming().phaseId == existing().phaseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['checked', 'note', 'updatedAt'])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(itemId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Resource Inventory Subcollection ---
+      match /inventory/{resourceId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(resourceId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(resourceId)
+          && isValidResourceInventoryItem(incoming(), ownerId, resourceId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(resourceId)
+          && isValidResourceInventoryItem(incoming(), ownerId, resourceId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().resourceId == existing().resourceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nameSi', 'nameEn', 'category', 'unit', 'requiredQty', 'availableQty',
+            'purchasedQty', 'usedQty', 'printedQty', 'unitPrice', 'purchaseDate',
+            'supplier', 'notes', 'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(resourceId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Implementation Wizard Steps Subcollection ---
+      match /wizard/{stepId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(stepId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(stepId)
+          && isValidWizardStepState(incoming(), ownerId, stepId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(stepId)
+          && isValidWizardStepState(incoming(), ownerId, stepId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().stepId == existing().stepId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summaryNote', 'targetDate', 'updatedAt'])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(stepId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Print Orders Subcollection (with Terminal State Locking) ---
+      match /printOrders/{orderId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(orderId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(orderId)
+          && isValidPrintOrder(incoming(), ownerId, orderId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(orderId)
+          && isValidPrintOrder(incoming(), ownerId, orderId)
+          && (existing().status != 'cut_ready' || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().orderId == existing().orderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'sheetsNeeded', 'paperType', 'gsm', 'colorMode', 'updatedAt'])
+          )
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(orderId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Cost Estimate Config Subcollection ---
+      match /costConfig/{configId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(configId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(configId)
+          && isValidCostEstimateConfig(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(configId)
+          && isValidCostEstimateConfig(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'a4SheetPrice', 'cardboardPrice', 'printingPrice', 'laminationPrice',
+            'cuttingPrice', 'gluePrice', 'otherCosts', 'currency', 'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(configId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Punch Card Design & School Logo Config Subcollection ---
+      match /designConfig/{configId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(configId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(configId)
+          && isValidPunchDesignDoc(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(configId)
+          && isValidPunchDesignDoc(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'themeId', 'headerStyle',
+            'schoolMotto', 'libraryTitleSi', 'emblemStyle', 'customLogoDataUrl', 'logoPlacement',
+            'monogramText', 'accentColor', 'punchPosition', 'punchHoleDiameterMm', 'borderStyle',
+            'loanDays', 'maxBooksPerReader', 'accPrefix', 'readerPrefix',
+            'customCardRuleSi', 'cardFooterNoteSi', 'showPhotoBox', 'cardLanguage',
+            'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(configId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Integrated Library Books Subcollection ---
+      match /books/{bookId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(bookId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(bookId)
+          && isValidLibraryBook(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(bookId)
+          && isValidLibraryBook(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'accessionNo', 'classificationNo', 'title', 'author', 'category', 'shelfNo', 'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(bookId) && parentLibraryExists(ownerId);
+      }
+
+      // --- Integrated Library Readers Subcollection ---
+      match /readers/{readerId} {
+        allow get: if (isOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(readerId);
+        allow list: if isBootstrapAdmin() || (isOwner(ownerId) && resource.data.ownerId == request.auth.uid);
+        allow create: if isVerifiedOwner(ownerId)
+          && isValidId(ownerId) && isValidId(readerId)
+          && isValidLibraryReader(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentLibraryExists(ownerId);
+        allow update: if isSignedIn()
+          && isValidId(ownerId) && isValidId(readerId)
+          && isValidLibraryReader(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(ownerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'readerIdCode', 'fullName', 'roleType', 'grade', 'className', 'validUntil', 'updatedAt'
+          ])
+          && parentLibraryExists(ownerId);
+        allow delete: if (isVerifiedOwner(ownerId) || isAdmin()) && isValidId(ownerId) && isValidId(readerId) && parentLibraryExists(ownerId);
+      }
+    }
+  }
+}

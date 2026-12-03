@@ -1,0 +1,6 @@
+{
+  "name": "පාසල් පුස්තකාල කාඩ්පත් ක්‍රමය — Manual Library Card System",
+  "description": "පාසල් පුස්තකාල කාඩ්පත් සැලසුම්, සම්පත් ගණනය සහ A4 මුද්‍රණ පද්ධතිය.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
